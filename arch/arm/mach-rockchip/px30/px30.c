@@ -7,6 +7,7 @@
 #include <clk.h>
 #include <dm.h>
 #include <asm/io.h>
+#include <asm/arch/cpu.h>
 #include <asm/arch/cru_px30.h>
 #include <asm/arch/grf_px30.h>
 #include <asm/arch/hardware.h>
@@ -74,6 +75,34 @@ int arch_cpu_init(void)
 
 	return 0;
 }
+
+#if !defined(CONFIG_SPL_BUILD) && defined(CONFIG_ROCKCHIP_DMC_FSP)
+extern void dmc_fsp_log(const char *fmt, ...);
+extern int dmc_fsp_log_flush(void);
+
+int rk_board_init(void)
+{
+	struct udevice *dev;
+	u32 ret = 0;
+
+	/* FSP only exists on PX30S/RK3326S; keep plain PX30/RK3326 untouched */
+	if (!soc_is_px30s())
+		return 0;
+
+	dmc_fsp_log("board_init: px30s, probing dmc_fsp\n");
+	ret = uclass_get_device_by_driver(UCLASS_DMC, DM_GET_DRIVER(dmc_fsp), &dev);
+	if (ret) {
+		printf("dmc_fsp failed, ret=%d\n", ret);
+		dmc_fsp_log("dmc_fsp probe failed, ret=%d\n", ret);
+	} else {
+		dmc_fsp_log("dmc_fsp probe ok\n");
+	}
+
+	dmc_fsp_log_flush();
+
+	return 0;
+}
+#endif
 
 #define GRF_BASE		0xff140000
 #define UART2_BASE		0xff160000

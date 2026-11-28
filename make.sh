@@ -465,6 +465,9 @@ fixup_platform_configure()
 	elif [ ${BOARD} = "odroidgoa-spi" ]; then
 		PLATFORM_UBOOT_IMG_SIZE="--size 1024 1"
 		PLATFORM_TRUST_IMG_SIZE="--size 2048 1"
+	elif [ ${BOARD} = "odroidgoa" ]; then
+		# 3326S FSP support pushes u-boot.bin past the 1 MiB default
+		PLATFORM_UBOOT_IMG_SIZE="--size 2048 1"
 	fi
 
 # <*> Fixup AARCH32 for ARM64 cpu platforms

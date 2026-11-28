@@ -13,8 +13,11 @@
 #define ROCKCHIP_CPU_RK312X     0x31260000
 #define ROCKCHIP_CPU_RK3288     0x32880000
 #define ROCKCHIP_CPU_RK3308	0x33080000
+#define ROCKCHIP_CPU_PX30	0x33260000
 
 #define ROCKCHIP_SOC_MASK	(ROCKCHIP_CPU_MASK | 0xff)
+#define ROCKCHIP_SOC_PX30	(ROCKCHIP_CPU_PX30 | 0x00)
+#define ROCKCHIP_SOC_PX30S	(ROCKCHIP_CPU_PX30 | 0x01)
 #define ROCKCHIP_SOC_RK3126     (ROCKCHIP_CPU_RK312X | 0x00)
 #define ROCKCHIP_SOC_RK3126B    (ROCKCHIP_CPU_RK312X | 0x10)
 #define ROCKCHIP_SOC_RK3126C    (ROCKCHIP_CPU_RK312X | 0x20)
@@ -43,6 +46,18 @@ static inline int rockchip_soc_id(void)
 		return ROCKCHIP_SOC_RK3308;
 	else
 		return ROCKCHIP_SOC_RK3308B;
+#elif defined(CONFIG_ROCKCHIP_PX30)
+	/*
+	 * The CHIP_ID is stored in DDRGRF CON1[15:14]
+	 * PX30:  0x00
+	 * PX30S: 0x03
+	 */
+	u32 v = readl(0xFF630004);
+
+	if (((v >> 14) & 0x03) == 0x03)
+		return ROCKCHIP_SOC_PX30S;
+	else
+		return ROCKCHIP_SOC_PX30;
 #else
 	return 0;
 #endif
@@ -57,6 +72,8 @@ static inline bool soc_is_##id(void) \
 	return false; \
 }
 
+ROCKCHIP_SOC(px30, PX30)
+ROCKCHIP_SOC(px30s, PX30S)
 ROCKCHIP_SOC(rk3126, RK3126)
 ROCKCHIP_SOC(rk3126b, RK3126B)
 ROCKCHIP_SOC(rk3126c, RK3126C)

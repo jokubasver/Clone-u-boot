@@ -11,6 +11,7 @@
 #include <dm.h>
 #include <div64.h>
 #include <asm/io.h>
+#include <asm/arch/cpu.h>
 #include <linux/ioport.h>
 #include <linux/iopoll.h>
 #include <linux/math64.h>
@@ -80,9 +81,15 @@
 #define DATA_LANE_0_SKEW_PHASE_MASK		GENMASK(2, 0)
 #define DATA_LANE_0_SKEW_PHASE(x)		UPDATE(x, 2, 0)
 /* Analog Register Part: reg08 */
+#define PLL_POST_DIV_ENABLE_MASK		BIT(5)
+#define PLL_POST_DIV_ENABLE			BIT(5)
 #define SAMPLE_CLOCK_DIRECTION_MASK		BIT(4)
 #define SAMPLE_CLOCK_DIRECTION_REVERSE		BIT(4)
 #define SAMPLE_CLOCK_DIRECTION_FORWARD		0
+/* Analog Register Part: reg0b */
+#define CLOCK_LANE_VOD_RANGE_SET_MASK		GENMASK(3, 0)
+#define CLOCK_LANE_VOD_RANGE_SET(x)		UPDATE(x, 3, 0)
+#define VOD_MAX_RANGE				0xf
 /* Digital Register Part: reg00 */
 #define REG_DIG_RSTN_MASK			BIT(0)
 #define REG_DIG_RSTN_NORMAL			BIT(0)
@@ -98,6 +105,8 @@
 #define T_LPX_CNT_MASK				GENMASK(5, 0)
 #define T_LPX_CNT(x)				UPDATE(x, 5, 0)
 /* Clock/Data0/Data1/Data2/Data3 Lane Register Part: reg06 */
+#define T_HS_ZERO_CNT_HI_MASK			BIT(7)
+#define T_HS_ZERO_CNT_HI(x)			UPDATE(x, 7, 7)
 #define T_HS_PREPARE_CNT_MASK			GENMASK(6, 0)
 #define T_HS_PREPARE_CNT(x)			UPDATE(x, 6, 0)
 /* Clock/Data0/Data1/Data2/Data3 Lane Register Part: reg07 */
@@ -125,9 +134,13 @@
 #define T_CLK_PRE_CNT_MASK			GENMASK(3, 0)
 #define T_CLK_PRE_CNT(x)			UPDATE(x, 3, 0)
 /* Clock/Data0/Data1/Data2/Data3 Lane Register Part: reg10 */
+#define T_CLK_POST_HI_MASK			GENMASK(7, 6)
+#define T_CLK_POST_HI(x)			UPDATE(x, 7, 6)
 #define T_TA_GO_CNT_MASK			GENMASK(5, 0)
 #define T_TA_GO_CNT(x)				UPDATE(x, 5, 0)
 /* Clock/Data0/Data1/Data2/Data3 Lane Register Part: reg11 */
+#define T_HS_EXIT_CNT_HI_MASK			BIT(6)
+#define T_HS_EXIT_CNT_HI(x)			UPDATE(x, 6, 6)
 #define T_TA_SURE_CNT_MASK			GENMASK(5, 0)
 #define T_TA_SURE_CNT(x)			UPDATE(x, 5, 0)
 /* Clock/Data0/Data1/Data2/Data3 Lane Register Part: reg12 */
@@ -194,11 +207,47 @@ struct inno_video_phy {
 	enum phy_mode mode;
 	struct resource phy;
 	struct resource host;
+	bool px30s;
 	struct {
 		u8 prediv;
 		u16 fbdiv;
 		unsigned long rate;
 	} pll;
+};
+
+/*
+ * PX30S uses the 2.5GHz video PHY: the PLL post divider must be enabled
+ * and the lane counters come from this table instead of the 1GHz one.
+ */
+struct px30s_mipi_dphy_timing {
+	unsigned int max_lane_mbps;
+	u8 lpx;
+	u8 hs_prepare;
+	u8 clk_lane_hs_zero;
+	u8 data_lane_hs_zero;
+	u8 hs_trail;
+};
+
+static const struct px30s_mipi_dphy_timing px30s_mipi_dphy_timings[] = {
+	{ 110,  0x02, 0x7f, 0x16, 0x02, 0x02 },
+	{ 150,  0x02, 0x7f, 0x16, 0x03, 0x02 },
+	{ 200,  0x02, 0x7f, 0x17, 0x04, 0x02 },
+	{ 250,  0x02, 0x7f, 0x17, 0x05, 0x04 },
+	{ 300,  0x02, 0x7f, 0x18, 0x06, 0x04 },
+	{ 400,  0x03, 0x7e, 0x19, 0x07, 0x04 },
+	{ 500,  0x03, 0x7c, 0x1b, 0x07, 0x08 },
+	{ 600,  0x03, 0x70, 0x1d, 0x08, 0x10 },
+	{ 700,  0x05, 0x40, 0x1e, 0x08, 0x30 },
+	{ 800,  0x05, 0x02, 0x1f, 0x09, 0x30 },
+	{ 1000, 0x05, 0x08, 0x20, 0x09, 0x30 },
+	{ 1200, 0x06, 0x03, 0x32, 0x14, 0x0f },
+	{ 1400, 0x09, 0x03, 0x32, 0x14, 0x0f },
+	{ 1600, 0x0d, 0x42, 0x36, 0x0e, 0x0f },
+	{ 1800, 0x0e, 0x47, 0x7a, 0x0e, 0x0f },
+	{ 2000, 0x11, 0x64, 0x7a, 0x0e, 0x0b },
+	{ 2200, 0x13, 0x64, 0x7e, 0x15, 0x0b },
+	{ 2400, 0x13, 0x33, 0x7f, 0x15, 0x6a },
+	{ 2500, 0x15, 0x54, 0x7f, 0x15, 0x6a },
 };
 
 enum {
@@ -301,6 +350,15 @@ static void inno_video_phy_mipi_mode_enable(struct inno_video_phy *inno)
 			REG_FBDIV_HI_MASK, REG_FBDIV_HI(inno->pll.fbdiv >> 8));
 	phy_update_bits(inno, REGISTER_PART_ANALOG, 0x04,
 			REG_FBDIV_LO_MASK, REG_FBDIV_LO(inno->pll.fbdiv));
+	if (inno->px30s) {
+		phy_update_bits(inno, REGISTER_PART_DIGITAL, 0x01,
+				INVERT_TXCLKESC_MASK, INVERT_TXCLKESC_DISABLE);
+		phy_update_bits(inno, REGISTER_PART_ANALOG, 0x08,
+				PLL_POST_DIV_ENABLE_MASK, PLL_POST_DIV_ENABLE);
+		phy_update_bits(inno, REGISTER_PART_ANALOG, 0x0b,
+				CLOCK_LANE_VOD_RANGE_SET_MASK,
+				CLOCK_LANE_VOD_RANGE_SET(VOD_MAX_RANGE));
+	}
 	/* Enable PLL and LDO */
 	phy_update_bits(inno, REGISTER_PART_ANALOG, 0x01,
 			REG_LDOPD_MASK | REG_PLLPD_MASK,
@@ -373,17 +431,34 @@ static void inno_video_phy_mipi_mode_enable(struct inno_video_phy *inno)
 	 */
 	ta_wait = DIV_ROUND_UP(gotp.taget, t_txclkesc);
 
-	for (i = 0; i < ARRAY_SIZE(timings); i++)
-		if (inno->pll.rate <= timings[i].rate)
-			break;
+	if (inno->px30s) {
+		unsigned int lane_mbps = inno->pll.rate / 1000000;
 
-	if (i == ARRAY_SIZE(timings))
-		--i;
+		for (i = 0; i < ARRAY_SIZE(px30s_mipi_dphy_timings); i++)
+			if (lane_mbps <= px30s_mipi_dphy_timings[i].max_lane_mbps)
+				break;
 
-	hs_prepare = timings[i].hs_prepare;
-	hs_trail = timings[i].hs_trail;
-	clk_lane_hs_zero = timings[i].clk_lane_hs_zero;
-	data_lane_hs_zero = timings[i].data_lane_hs_zero;
+		if (i == ARRAY_SIZE(px30s_mipi_dphy_timings))
+			--i;
+
+		lpx = px30s_mipi_dphy_timings[i].lpx;
+		hs_prepare = px30s_mipi_dphy_timings[i].hs_prepare;
+		clk_lane_hs_zero = px30s_mipi_dphy_timings[i].clk_lane_hs_zero;
+		data_lane_hs_zero = px30s_mipi_dphy_timings[i].data_lane_hs_zero;
+		hs_trail = px30s_mipi_dphy_timings[i].hs_trail;
+	} else {
+		for (i = 0; i < ARRAY_SIZE(timings); i++)
+			if (inno->pll.rate <= timings[i].rate)
+				break;
+
+		if (i == ARRAY_SIZE(timings))
+			--i;
+
+		hs_prepare = timings[i].hs_prepare;
+		hs_trail = timings[i].hs_trail;
+		clk_lane_hs_zero = timings[i].clk_lane_hs_zero;
+		data_lane_hs_zero = timings[i].data_lane_hs_zero;
+	}
 	wakeup = 0x3ff;
 
 	for (i = REGISTER_PART_CLOCK_LANE; i <= REGISTER_PART_DATA3_LANE; i++) {
@@ -416,6 +491,15 @@ static void inno_video_phy_mipi_mode_enable(struct inno_video_phy *inno)
 				T_TA_SURE_CNT(ta_sure));
 		phy_update_bits(inno, i, 0x12, T_TA_WAIT_CNT_MASK,
 				T_TA_WAIT_CNT(ta_wait));
+
+		if (inno->px30s) {
+			phy_update_bits(inno, i, 0x06, T_HS_ZERO_CNT_HI_MASK,
+					T_HS_ZERO_CNT_HI(hs_zero >> 6));
+			phy_update_bits(inno, i, 0x11, T_HS_EXIT_CNT_HI_MASK,
+					T_HS_EXIT_CNT_HI(hs_exit >> 5));
+			phy_update_bits(inno, i, 0x10, T_CLK_POST_HI_MASK,
+					T_CLK_POST_HI(clk_post >> 4));
+		}
 	}
 
 	/* Enable all lanes on analog part */
@@ -672,6 +756,8 @@ static int inno_video_phy_probe(struct udevice *dev)
 	struct rockchip_phy *phy =
 		(struct rockchip_phy *)dev_get_driver_data(dev);
 	int ret;
+
+	inno->px30s = soc_is_px30s();
 
 	ret = dev_read_resource(dev, 0, &inno->phy);
 	if (ret < 0) {

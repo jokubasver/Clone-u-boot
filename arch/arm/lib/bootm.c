@@ -222,6 +222,13 @@ static void do_nonsec_virt_switch(void)
 #endif
 
 /* Subcommand: PREP */
+#if defined(CONFIG_PLATFORM_ODROID_GOADV) && defined(CONFIG_DRM_ROCKCHIP)
+#if defined(CONFIG_ROCKCHIP_PX30)
+#include <asm/arch-rockchip/cpu.h>
+#endif
+extern int lcd_onoff(bool);
+#endif
+
 static void boot_prep_linux(bootm_headers_t *images)
 {
 	char *commandline = env_get("bootargs");
@@ -267,6 +274,17 @@ static void boot_prep_linux(bootm_headers_t *images)
 		printf("FDT and ATAGS support not compiled in - hanging\n");
 		hang();
 	}
+
+#if defined(CONFIG_PLATFORM_ODROID_GOADV) && defined(CONFIG_DRM_ROCKCHIP)
+#if defined(CONFIG_ROCKCHIP_PX30)
+	/*
+	 * PX30S only: power the panel down so the kernel brings it up from a
+	 * clean state. Plain PX30/RK3326 keeps the original handover.
+	 */
+	if (soc_is_px30s())
+		lcd_onoff(false);
+#endif
+#endif
 }
 
 __weak bool armv7_boot_nonsec_default(void)

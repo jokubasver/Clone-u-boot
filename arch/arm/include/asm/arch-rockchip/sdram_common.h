@@ -14,8 +14,14 @@ enum {
 	LPDDR2 = 5,
 	LPDDR3 = 6,
 	LPDDR4 = 7,
+	LPDDR4X = 8,
+	LPDDR5 = 9,
 	UNUSED = 0xFF
 };
+
+#define SYS_REG_DEC_DDRTYPE_V3(reg2, reg3) \
+	((((reg2) >> 13) & 0x7) | \
+	 ((((reg3) >> 12) & 0x3) << 3))
 
 struct ddr_param {
 	u32 count;
