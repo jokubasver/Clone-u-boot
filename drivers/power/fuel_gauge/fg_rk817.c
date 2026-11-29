@@ -793,6 +793,13 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 {
 	int now_cap, pre_soc, pre_cap;
 	int is_charge = 0, temp_soc = 0;
+	/*
+	 * With a charger in, the power-on voltage reads well above the rest
+	 * voltage (0.2-0.4 V on clone cells): it cannot set the capacity, or
+	 * a half-full cell boots at 99 %. Keep the counter or the saved
+	 * capacity instead.
+	 */
+	bool plugged = rk817_bat_read(battery, PMIC_SYS_STS) & PLUG_IN_STS;
 
 	battery->fcc = rk817_bat_get_fcc(battery);
 	pre_soc = rk817_bat_get_prev_dsoc(battery);
@@ -806,7 +813,7 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 	battery->is_halt = is_rk817_bat_last_halt(battery);
 
 	if (now_cap == 0) {
-		if (battery->pwroff_min > 3) {
+		if (battery->pwroff_min > 3 && !(plugged && pre_cap > 0)) {
 			battery->nac = rk817_bat_vol_to_cap(battery,
 					    battery->pwron_voltage);
 			now_cap = battery->nac;
@@ -840,7 +847,7 @@ static void rk817_bat_not_first_pwron(struct rk817_battery_device *battery)
 		}
 
 		if (battery->pwroff_min >= 3) {
-			if (battery->nac > pre_cap) {
+			if (battery->nac > pre_cap && !plugged) {
 				rk817_bat_init_coulomb_cap(battery,
 							   battery->nac);
 				rk817_bat_get_capacity_mah(battery);
